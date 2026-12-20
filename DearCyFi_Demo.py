@@ -238,6 +238,14 @@ class DearCyFiDemo:
                             height='main_window.height/24+10',
                             callback=self._remove_all_boxes,
                         )
+                        dcg.Text(
+                            self.C,
+                            value=(
+                                "Click a box to select it. Ctrl+click for multiple boxes "
+                                "and drag a selected box to move the group. "
+                                "Delete removes selection; use Ctrl+Z/Ctrl+Y for undo/redo."
+                            ),
+                        )
 
                     with dcg.CollapsingHeader(self.C, label="Status Text",value=False):
                         self.status_text = dcg.SharedStr(
