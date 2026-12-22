@@ -1,5 +1,23 @@
 # DearCyFi_Demo
 
+## Datum Inspector Walkthrough
+
+1. Open the **Datum Inspector** section in the left control pane. It starts
+   with a prompt to click a candle or toy weekly liquidity point.
+2. Click a candle body/wick: inspect its registration ID, input index, UTC
+   and POSIX source time, rendered X, raw OHLCV, toy symbol, and candle index
+   label. Click a weekly marker (or an observation with markers off in a
+   host) to inspect the scalar and demo-owned dataset/seed/UTC row metadata.
+3. Hover, drag, or click empty space: the latest valid inspection stays.
+   Reload candles or weekly data, or select **Remove Weekly Series**, and
+   verify the previous inspection is marked stale when its series changed.
+4. Save and reopen a chart through its context menu. The inspector clears on
+   successful restore; a later click shows the restored event, and reports
+   absent metadata explicitly when the demo no longer knows its provenance.
+
+The inspector is a read-only, provider-neutral demo widget, not a provider.
+It never accesses drawing children or requires an external data source.
+
 ## Chart Snapshot Walkthrough
 
 1. On the DearCyFi tab, load candles and bars, add two SMAs and a box, then

@@ -25,6 +25,7 @@ from demo_widgets import DateTimePicker
 from data_widgets import DATA_WIDGETS
 from toy_data_browser import ToyDataBrowser
 from synthetic_candle_stream import SyntheticCandleStream
+from datum_inspector import DatumInspector
 
 from dearcyfi import DearCyFi, PlotEconometricSeries
 from dearcyfi.candle_utils.candle_gen import generate_fake_candlestick_data
@@ -44,6 +45,7 @@ class DearCyFiDemo:
         self.C = dcg.Context()
         self._legend_test_series = {}
         self._indicator_edit_popups = {}
+        self._datum_records = {}
         self.C.queue = AsyncPoolExecutor()
         self.C.viewport.wait_for_input = True
 
@@ -175,6 +177,11 @@ class DearCyFiDemo:
                             on_load_requested=self._on_data_load_requested,
                             on_status=self.set_status,
                         )
+                        dcg.Button(self.C, label="Remove Weekly Series", width="fillx",
+                                   callback=self._remove_econometric)
+
+                    with dcg.CollapsingHeader(self.C, label="Datum Inspector", value=True):
+                        self.datum_inspector = DatumInspector(self.C, width="fillx", height=310)
 
                     with dcg.CollapsingHeader(self.C, label="Candle Indicators", value=True):
                         dcg.Text(self.C, value="Indicator type:")
@@ -276,6 +283,7 @@ class DearCyFiDemo:
                                 has_box_select=True,
                                 on_status=self.set_status,
                                 on_chart_restored=self._on_chart_restored,
+                                on_datum_click=self._on_datum_click,
                                 apply_date_context_labels=False,
                             )
                             self.DCF_plot.Y3.enabled = True
@@ -442,6 +450,12 @@ class DearCyFiDemo:
                         timestamp=event_timestamp,
                         **values,
                     )
+                    records = self._datum_records.get("candles")
+                    if records is not None:
+                        records.append({
+                            "Symbol": self.toy_data_browser.selected_symbol,
+                            "Candle index": str(self.DCF_plot.index[-1]),
+                        })
                     self._stream_gap_next = False
                     self.stream_gap_checkbox.value = False
 
@@ -476,6 +490,13 @@ class DearCyFiDemo:
 
         dates = line_series.timestamps
         values = line_series.values["value"]
+        if getattr(self, "datum_inspector", None) is not None:
+            self.datum_inspector.clear("toy-econometric", reason="Weekly series replaced")
+        self._datum_records["toy-econometric"] = [
+            {"Dataset": result.dataset_id, "Provider": result.provider_id,
+             "Seed": line_series.metadata.get("seed"), "Observation (UTC)": DatumInspector._utc(float(timestamp))}
+            for timestamp in dates
+        ]
         if getattr(self, "econometric_series", None) is None:
             with self.DCF_plot:
                 self.econometric_series = PlotEconometricSeries(
@@ -507,11 +528,28 @@ class DearCyFiDemo:
             f"{self.DCF_plot.collapse_source_id!r}."
         )
 
+    def _remove_econometric(self, sender=None, app_data=None, user_data=None):
+        if "toy-econometric" in self.DCF_plot.time_series_ids:
+            self.DCF_plot.unregister_time_series("toy-econometric")
+        if getattr(self, "econometric_series", None) is not None:
+            self.econometric_series.delete_item()
+            self.econometric_series = None
+        self._datum_records.pop("toy-econometric", None)
+        self.datum_inspector.clear("toy-econometric", reason="Weekly series removed")
+
+    def _on_datum_click(self, event):
+        records = self._datum_records.get(event.series_id, ())
+        record = records[event.index] if 0 <= event.index < len(records) else None
+        self.datum_inspector.show_event(event, record)
+
     def _on_chart_restored(self, chart):
         # This runs on the same callback loop as the stream and provider reloads.
         if self._reload_task is not None and not self._reload_task.done():
             self._reload_task.cancel()
         self._stop_candle_stream()
+        self._datum_records = {}
+        if getattr(self, "datum_inspector", None) is not None:
+            self.datum_inspector.clear_all()
         self._stream_gap_next = False
         self.stream_gap_checkbox.value = False
         for popup in self._indicator_edit_popups.values():
@@ -849,6 +887,12 @@ class DearCyFiDemo:
             time_formatter="auto",
             candle_y_axis=dcg.Axis.Y1,
         )
+        if getattr(self, "datum_inspector", None) is not None:
+            self.datum_inspector.clear("candles", reason="Candle data replaced")
+        self._datum_records["candles"] = [
+            {"Symbol": selected_symbol, "Candle index": str(label)}
+            for label in index
+        ]
         self._attach_legend_test_menu(self.DCF_plot.candlestick_plot)
         self.DCF_plot.X1.fit()
         self.DCF_plot.Y1.fit()
