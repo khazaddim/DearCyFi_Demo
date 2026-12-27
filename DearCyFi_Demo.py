@@ -22,7 +22,7 @@ import numpy as np
 from dearcygui.utils.asyncio_helpers import AsyncPoolExecutor, run_viewport_loop
 
 from demo_widgets import DateTimePicker
-from data_widgets import DATA_WIDGETS
+from data_widgets import DATA_WIDGETS, QuotesWorkspace
 from toy_data_browser import ToyDataBrowser
 from synthetic_candle_stream import SyntheticCandleStream
 from datum_inspector import DatumInspector
@@ -36,6 +36,21 @@ loop = asyncio.new_event_loop()
 asyncio.set_event_loop(loop)
 
 
+class _DemoTabVisibility(dcg.CustomHandler):
+    def __init__(self, context, owner):
+        super().__init__(context)
+        self.owner = owner
+
+    def check_can_bind(self, item):
+        return isinstance(item, dcg.TabBar)
+
+    def check_status(self, item):
+        return True
+
+    def run(self, item):
+        self.owner._sync_demo_tabs()
+
+
 class DearCyFiDemo:
     def __init__(self, white_theme: bool = False):
         self._stream_task = None
@@ -46,6 +61,7 @@ class DearCyFiDemo:
         self._legend_test_series = {}
         self._indicator_edit_popups = {}
         self._datum_records = {}
+        self._selected_demo_group = None
         self.C.queue = AsyncPoolExecutor()
         self.C.viewport.wait_for_input = True
 
@@ -270,11 +286,12 @@ class DearCyFiDemo:
                         )
 
                 with dcg.ChildWindow(self.C, label="Right Side"):
-                    with dcg.TabBar(self.C):
+                    with dcg.TabBar(self.C) as self.demo_tabs:
                         # The DearCyFi plot is the main attraction of this demo
                         # The demo shows how it can remove arbitrary time gaps from a candlestick chart
                         # and maintain proper time labels.  Great for equity charts with large time gaps on non-trading days.
-                        with dcg.Tab(self.C, label="Collapsed Time Chart"):
+                        with dcg.Tab(self.C, label="Collapsed Time Chart", user_data="collapsed",
+                                     callback=self._select_demo_tab) as self.collapsed_tab:
                             self.DCF_plot = DearCyFi(
                                 self.C,
                                 label="DearCyFi Plot",
@@ -291,14 +308,28 @@ class DearCyFiDemo:
 
                         # Original time chart is a normal ImPlot based candle plot in dearcygui
                         # to demonstrate the difference in how the DearCyFi plot and a normal time chart handle large candle datasets and time collapse actions.
-                        with dcg.Tab(self.C, label="Original Time Chart"):
+                        with dcg.Tab(self.C, label="Original Time Chart", user_data="original",
+                                     callback=self._select_demo_tab) as self.original_tab:
                             with dcg.Plot(self.C, label="Original Time Plot", width="fillx", height="filly", has_box_select=True) as self.orig_plot:
                                 self.orig_plot.X1.label = "Date"
                                 self.orig_plot.X1.scale = dcg.AxisScale.TIME
                                 self.orig_plot.Y1.label = "Price ($)"
 
+                        self.quotes_tab = dcg.Tab(self.C, label="Quotes & Greeks (Synthetic)",
+                                                  user_data="quotes", callback=self._select_demo_tab)
+                        self.quote_details_tab = dcg.Tab(self.C, label="Quotes: Details",
+                                                         user_data="quotes", callback=self._select_demo_tab)
+
+                    self.quotes_workspace = QuotesWorkspace(
+                        self.C, parent=self.quotes_tab, views={
+                            "overview": self.quotes_tab, "details": self.quote_details_tab,
+                        }, controls_window=True, width="fillx", height="filly", show=False,
+                    )
+                    self.demo_tabs.handlers = [*self.demo_tabs.handlers, _DemoTabVisibility(self.C, self)]
+
         # Create floating debug window at top level (not inside primary window)
-        with dcg.Window(self.C, label="floating debug window", width="viewport.width/5", height="viewport.height/3", x="viewport.width-(viewport.width / 4)", y="100", no_title_bar=True, no_resize=True, no_move=True, no_scrollbar=True, no_collapse=True) as debug_window:
+        with dcg.Window(self.C, label="floating debug window", width="viewport.width/5", height="viewport.height/3", x="viewport.width-(viewport.width / 4)", y="100", no_title_bar=True, no_resize=True, no_move=True, no_scrollbar=True, no_collapse=True, no_mouse_inputs=True, no_keyboard_inputs=True, no_focus_on_appearing=True, no_bring_to_front_on_focus=True) as debug_window:
+            self.debug_window = debug_window
             debug_window.theme = dcg.ThemeColorImGui(
                 self.C,
                 border_shadow=(0.1, 0.1, 0.1, 0.0),
@@ -308,6 +339,7 @@ class DearCyFiDemo:
             )
             # Wire into DearCyFi's shared debug string
             dcg.Text(self.C, shareable_value=self.DCF_plot.debug_text, wrap=300)
+        self._select_demo_tab(self.collapsed_tab, None, None)
 
         self.left_win.handlers += [
             dcg.ResizeHandler(self.C, callback=self.on_resize)
@@ -335,6 +367,25 @@ class DearCyFiDemo:
         theme = dcg.ThemeList(self.C)
         theme.children = [viewport_theme, plot_theme]
         return theme
+
+    def _select_demo_tab(self, sender=None, target=None, value=None):
+        selected = sender.user_data if sender is not None else "collapsed"
+        if selected == self._selected_demo_group:
+            return
+        previous = self._selected_demo_group
+        self._selected_demo_group = selected
+        if getattr(self, "debug_window", None) is not None:
+            self.debug_window.show = selected == "collapsed"
+        if previous == "quotes" and selected != "quotes" and getattr(self, "quotes_workspace", None) is not None:
+            self.quotes_workspace.dispose()
+            self.quotes_workspace.hide_controls()
+            self.quotes_workspace._status()
+
+    def _sync_demo_tabs(self):
+        for tab in (self.collapsed_tab, self.original_tab, self.quotes_tab, self.quote_details_tab):
+            if tab.value:
+                self._select_demo_tab(tab, None, None)
+                return
 
     def _on_toy_symbol_selected(self, widget, symbol, profile):
         self.plot_candle_data(None, None, None)
@@ -936,15 +987,30 @@ class DearCyFiDemo:
         self.set_status(f"Loaded fresh candle data for toy symbol {selected_symbol}.")
 
 
+async def _run_demo(app):
+    async def render_controls():
+        while app.C.running:
+            app.quotes_workspace.render_controls()
+            await asyncio.sleep(0.01)
+
+    controls_task = asyncio.create_task(render_controls())
+    try:
+        await run_viewport_loop(app.C.viewport)
+    finally:
+        controls_task.cancel()
+        await asyncio.gather(controls_task, return_exceptions=True)
+
+
 if __name__ == "__main__":
     app = DearCyFiDemo(white_theme=False)
     try:
-        loop.run_until_complete(run_viewport_loop(app.C.viewport))
+        loop.run_until_complete(_run_demo(app))
     except KeyboardInterrupt:
         print("Got the strange window close keyboard interrupt bug. Exiting DearCyFi demo.")
     finally:
         # Cancel any lingering async tasks so the loop can shut down cleanly.
         loop.run_until_complete(app._shutdown_stream())
+        app.quotes_workspace.close_controls()
         for task in asyncio.all_tasks(loop):
             task.cancel()
         loop.run_until_complete(loop.shutdown_asyncgens())

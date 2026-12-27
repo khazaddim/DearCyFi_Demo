@@ -1,5 +1,50 @@
 # DearCyFi_Demo
 
+## Quotes & Greeks (Synthetic)
+
+Open **Quotes & Greeks (Synthetic)** for option quotes and the selected metric.
+**Quotes: Details** contains the underlying/candle pane, matched difference,
+and exact-record inspector. Select **Quote controls...** on either tab to open
+the separate controls window; it stays open beside the charts and contains
+fixture, playback, presentation and color controls. Close its title-bar X to
+hide it without resetting anything; select **Quote controls...** again to
+reopen it. Leaving the quotes group hides the controls window. The workspace is offline and starts paused,
+with six reproducible observations. The panes share X only; metric Y scales
+are independent. Switching between the two chart tabs keeps playback and selection;
+leaving the quotes group pauses playback. The fixture is not market data,
+an execution record, a pricing model or a claim about broker assumptions.
+The floating collapsed-time diagnostic overlay is visible only on **Collapsed
+Time Chart** and is click-through, so it does not block chart interaction.
+
+- Choose a scenario, contract, seed, metric (Delta, IV, Vega, Gamma, Theta or
+  Rho), native/matched time basis and a frozen comparison profile. The V2
+  visual fixture starts with markers, weighted midpoint, pair links, quantiles
+  and numerical detail on; violins and dotted guides start off.
+- Bid legs face up, ask legs face down; the smaller filled diamond is the
+  arithmetic midpoint. The larger hollow diamond is opposite-side displayed
+  size weighting, not traded volume. A quote's spread is instantaneous; short
+  bracket legs do not encode duration.
+- Estimate squares and reference circles remain at their own timestamps.
+  Solid links show only supplied selected pairs (including deliberately
+  non-nearest pairs); dotted guides are chronological and distinct. The
+  supplied skewed violin shows Q01–Q99 plotted probability support, not hard
+  bounds; thin/thick spines identify 90%/50%, and the contrasting widest tick
+  is Q50. The preferred estimate need not equal Q50.
+- Use **Play/Pause**, **Step**, and **Reset fixture** for deterministic receipt
+  playback. Leaving the quotes group pauses it; switching between the two
+  quotes chart tabs does not. Existing demo tabs have separate state.
+- Click an estimate to pin exact option/underlying/candle/reference IDs.
+  **Reveal inputs** explicitly navigates to resolvable visible inputs; **Clear
+  pin** removes selection. Hidden, unavailable or unmatched inputs are not
+  substituted. Presentation controls do not regenerate records or clear pins.
+- Change quote/analytics glyph weights independently (0.10–0.45), quote label
+  gap (0–30 px), markers, overlays, details and RGB/alpha per role. Zoom
+  above 70 px/second to see native numerical detail. **Reset view** explicitly
+  restores the linked X and metric Y ranges without regenerating records.
+- Save/open a single chart through its context menu. The fixture rebinds exact
+  record maps only when order and identity match; an incompatible restore is
+  explicitly unresolved. The snapshot does not store research lineage.
+
 ## Datum Inspector Walkthrough
 
 1. Open the **Datum Inspector** section in the left control pane. It starts
