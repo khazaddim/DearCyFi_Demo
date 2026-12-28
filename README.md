@@ -32,11 +32,17 @@ Time Chart** and is click-through, so it does not block chart interaction.
   is Q50. The preferred estimate need not equal Q50.
 - Use **Play/Pause**, **Step**, and **Reset fixture** for deterministic receipt
   playback. Leaving the quotes group pauses it; switching between the two
-  quotes chart tabs does not. Existing demo tabs have separate state.
+  quotes chart tabs does not. The initial view shows all six batches; **Play**
+  from the end restarts at boundary 0, **Step** adds one batch, and **Reset
+  fixture** clears back to boundary 0. Existing demo tabs have separate state.
 - Click an estimate to pin exact option/underlying/candle/reference IDs.
   **Reveal inputs** explicitly navigates to resolvable visible inputs; **Clear
   pin** removes selection. Hidden, unavailable or unmatched inputs are not
   substituted. Presentation controls do not regenerate records or clear pins.
+  The clicked record has a bright, smaller circle; its stored inputs have
+  larger, muted circles. Clicking a source quote pins only that quote and
+  replaces the previous analytic pin; clicking an estimate pins it and
+  highlights its stored quote inputs. The latest click always owns the pin.
 - Change quote/analytics glyph weights independently (0.10–0.45), quote label
   gap (0–30 px), markers, overlays, details and RGB/alpha per role. Zoom
   above 70 px/second to see native numerical detail. **Reset view** explicitly
@@ -48,7 +54,8 @@ Time Chart** and is click-through, so it does not block chart interaction.
 ## Datum Inspector Walkthrough
 
 1. Open the **Datum Inspector** section in the left control pane. It starts
-   with a prompt to click a candle or toy weekly liquidity point.
+   with a prompt to click a candle, quote or analytics point. The inspector
+   separates identity, raw values and record metadata into labeled sections.
 2. Click a candle body/wick: inspect its registration ID, input index, UTC
    and POSIX source time, rendered X, raw OHLCV, toy symbol, and candle index
    label. Click a weekly marker (or an observation with markers off in a
@@ -62,6 +69,9 @@ Time Chart** and is click-through, so it does not block chart interaction.
 
 The inspector is a read-only, provider-neutral demo widget, not a provider.
 It never accesses drawing children or requires an external data source.
+The custom DearCyGui build renders these sections with its native Markdown
+widget (compiled MD4C; no Python Markdown dependency). Older builds fall back
+to plain text with the same headings.
 
 ## Chart Snapshot Walkthrough
 

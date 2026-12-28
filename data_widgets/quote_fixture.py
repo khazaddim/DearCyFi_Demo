@@ -98,18 +98,19 @@ def build_fixture(request):
     if scenario == "Asynchronous receipts/revisions":
         refs[3] = 44
     records = []
-    row_ids = {key: [] for key in ("spot", "option", "candle", "reference", "estimate")}
+    row_ids = {key: [] for key in ("spot", "option", "candle", "reference", "estimate", "difference")}
     for i in range(boundary):
         suffix = f"{contract}:{seed}:{i}"
         event = times[i] if scenario != "Asynchronous receipts/revisions" or i != 2 else None
         receipt = times[i] + (2 if scenario == "Asynchronous receipts/revisions" else 1)
         option_id, spot_id, candle_id = f"option:{suffix}", f"spot:{suffix}", f"candle:{suffix}"
-        ref_id, est_id = f"reference:{suffix}", f"estimate:{suffix}"
+        ref_id, est_id, diff_id = f"reference:{suffix}", f"estimate:{suffix}", f"difference:{suffix}"
         row_ids["option"].append(option_id)
         row_ids["spot"].append(spot_id)
         row_ids["candle"].append(candle_id)
         row_ids["reference"].append(ref_id)
         row_ids["estimate"].append(est_id)
+        row_ids["difference"].append(diff_id)
         records.extend((
             FixtureRecord(option_id, "quote", event, receipt, (bids[i] + offset, asks[i] + offset,
                           bid_sizes[i], ask_sizes[i]), metadata=(("source", "synthetic option"),)),
@@ -124,6 +125,8 @@ def build_fixture(request):
                               ("profile", profile), ("offsets", PROFILES[profile]),
                               ("model", "synthetic fixture, not a financial model"), ("terms", contract),
                               ("IV origin", "supplied"), ("basis", "per share"))),
+            FixtureRecord(diff_id, "difference", times[i], times[i] + 3, (),
+                          inputs=(est_id, ref_id), metadata=(("profile", profile), ("basis", "path minus reference"))),
         ))
     option_offset, spot_offset = PROFILES[profile]
     options = [row for row in records if row.id.startswith("option:")]

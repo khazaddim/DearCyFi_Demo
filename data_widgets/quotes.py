@@ -60,14 +60,18 @@ class QuotesWorkspace(dcg.ChildWindow):
     provider_id = "synthetic-quotes"
     display_name = "Quotes & Greeks (Synthetic)"
 
-    def __init__(self, context, *, on_load_requested=None, on_status=None, views=None,
+    def __init__(self, context, *, on_load_requested=None, on_status=None, on_datum_click=None,
+                 on_inspection_stale=None, views=None,
                  controls_window=False, **kwargs):
         super().__init__(context, **kwargs)
         self.on_load_requested = on_load_requested
         self.on_status = on_status
+        self.on_datum_click = on_datum_click
+        self.on_inspection_stale = on_inspection_stale
         self.batch = None
         self.pin = None
         self.pin_batch = None
+        self._pin_point = None
         self.generation = 0
         self.metric = "Delta"
         self.playback = FixturePlayback()
@@ -117,6 +121,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                 dcg.Button(context, label="Reset view", callback=self._control(self._reset_view))
                 dcg.Button(context, label="Clear pin", callback=self._control(self._clear))
                 dcg.Button(context, label="Reveal inputs", callback=self._control(self._reveal))
+            dcg.Text(context, value="Playback reveals fixture batches; Play restarts at the end. Reset fixture clears to boundary 0.", wrap=700)
             with dcg.HorizontalLayout(context):
                 for name, default, callback in (
                     ("markers", True, self._component), ("weighted", True, self._component),
@@ -227,21 +232,30 @@ class QuotesWorkspace(dcg.ChildWindow):
         if self._building:
             return
         self._building = True
-        self.generation += 1
-        req = self.build_request()
-        if callable(self.on_load_requested):
-            self.on_load_requested(self, req)
-        else:
-            self.publish(self.load(req))
-        self._building = False
+        try:
+            self.generation += 1
+            req = self.build_request()
+            if callable(self.on_load_requested):
+                self.on_load_requested(self, req)
+            else:
+                self.publish(self.load(req))
+        finally:
+            self._building = False
 
     def publish(self, batch):
         if self.batch is not None and batch.generation < self.batch.generation:
             return
         old = self.batch
+        if old is not None and callable(self.on_inspection_stale):
+            for key, old_ids in old.row_ids.items():
+                new_ids = batch.row_ids.get(key, ())
+                if (old.identity != batch.identity or old.profile != batch.profile
+                        or any(record_id not in new_ids for record_id in old_ids)):
+                    self.on_inspection_stale(key)
         if old is not None and old.identity != batch.identity:
             self.pin = None
             self.pin_batch = None
+            self._pin_point = None
         elif old is not None and old.profile != batch.profile and self.pin is not None:
             self.pin_batch = old
         if self.batch is None:
@@ -255,6 +269,7 @@ class QuotesWorkspace(dcg.ChildWindow):
         if old is not None and self.pin is not None:
             if self.pin not in {row.id for row in batch.records} and self.pin_batch is None:
                 self.pin_batch = old
+                self._pin_point = None
         data = columns(batch, self.metric)
         try:
             self._publish_series(data)
@@ -348,7 +363,12 @@ class QuotesWorkspace(dcg.ChildWindow):
     def _change_metric(self, sender=None, target=None, value=None):
         self.metric = self.metric_control.value
         if self.batch is not None:
+            record = next((row for row in self.batch.records if row.id == self.pin), None)
+            if record is not None and record.kind != "quote":
+                self._pin_point = None
+        if self.batch is not None:
             self._publish_series(columns(self.batch, self.metric))
+            self._show_pin()
         self.plots["metric"].Y1.label = f"{self.metric} / {METRICS[self.metric][0]}"
         self.plots["difference"].Y1.label = f"{self.metric} difference / {METRICS[self.metric][0]}"
         limits = METRICS[self.metric][3]
@@ -409,8 +429,9 @@ class QuotesWorkspace(dcg.ChildWindow):
 
     def _color(self, sender, target, value):
         owner, name = sender.user_data
-        self.colors[(owner, name)] = tuple(sender.value)
-        self._style(owner, **{name: sender.value})
+        rgba = tuple(dcg.color_as_ints(value))
+        self.colors[(owner, name)] = rgba
+        self._style(owner, **{name: rgba})
 
     def _style(self, owner, **options):
         for key, item in self.series.items():
@@ -441,7 +462,9 @@ class QuotesWorkspace(dcg.ChildWindow):
             return
         position = chart.state.content_pos
         size = chart.state.content_region_avail
-        x, y = self.context.get_mouse_position()
+        if not value:
+            return
+        x, y = value
         inside = position[0] <= x < position[0] + size[0] and position[1] <= y < position[1] + size[1]
         for tag in self.cursor_tags.values():
             tag.show = inside
@@ -462,14 +485,24 @@ class QuotesWorkspace(dcg.ChildWindow):
             return
         if event.index >= len(self.batch.row_ids[event.series_id]):
             return
-        self.pin = self.batch.row_ids[event.series_id][event.index]
+        record_id = self.batch.row_ids[event.series_id][event.index]
+        self.pin = record_id
         self.pin_batch = None
-        self._show_pin()
+        series = next((chart.get_time_series(event.series_id) for chart in self.plots.values()
+                       if event.series_id in chart.time_series_ids), None)
+        last_point = getattr(series, "_last_datum_point", None)
+        point = last_point[1] if last_point is not None and last_point[0] == event.index else None
+        self._pin_point = point
+        self._show_pin(point)
+        if callable(self.on_datum_click):
+            record = next((row for row in self.batch.records if row.id == record_id), None)
+            self.on_datum_click(event, record)
 
     def _select_record(self, sender=None, target=None, value=None):
         if self.batch is not None and self.record_selector.value in {row.id for row in self.batch.records}:
             self.pin = self.record_selector.value
             self.pin_batch = None
+            self._pin_point = None
             self._show_pin()
 
     def _tooltip(self, source):
@@ -479,7 +512,7 @@ class QuotesWorkspace(dcg.ChildWindow):
             return f"{self.batch.row_ids[source][index]} | {timestamp:.3f}s | {datum}"
         return formatter
 
-    def _show_pin(self):
+    def _show_pin(self, point=None):
         if self.batch is None:
             return
         source = self.pin_batch or self.batch
@@ -490,9 +523,9 @@ class QuotesWorkspace(dcg.ChildWindow):
             f"Event: {record.event} | Receipt: {record.receipt}\n"
             f"Values: {record.values}\nInputs: {', '.join(record.inputs) or 'none'}\n"
             f"Metadata: {record.metadata}\nBasis: {self.basis.value}")
-        self._highlight(record)
+        self._highlight(record, point if point is not None else self._pin_point)
 
-    def _highlight(self, record):
+    def _highlight(self, record, point=None):
         for layer in self.highlights.values():
             layer.children = []
         if record is None or self.pin_batch is not None or self.batch is None:
@@ -520,13 +553,20 @@ class QuotesWorkspace(dcg.ChildWindow):
                 metric = METRICS[self.metric]
                 index = int(row.id.rsplit(":", 1)[1])
                 value = metric[1 if row.kind == "reference" else 2][index]
+            if row.id == record.id and point is not None:
+                if point[0] == row.event and math.isfinite(point[1]):
+                    value = point[1]
             if value is not None:
+                selected = row.id == record.id
                 dcg.DrawCircle(self.context, parent=self.highlights[pane], center=(row.event, value),
-                               radius=-10, color=(255, 255, 255, 220), fill=0, thickness=-2)
+                               radius=-10 if selected else -14,
+                               color=(255, 255, 255, 255) if selected else (140, 155, 177, 180),
+                               fill=0, thickness=-2 if selected else -1)
 
     def _clear(self, sender=None, target=None, value=None):
         self.pin = None
         self.pin_batch = None
+        self._pin_point = None
         self._show_pin()
 
     def _reveal(self, sender=None, target=None, value=None):
@@ -572,6 +612,7 @@ class QuotesWorkspace(dcg.ChildWindow):
             "estimate": (data["times"], data["values"]),
             "reference": (data["reference_dates"], data["reference_values"]),
             "candle": (data["candle_times"], data["opens"], data["highs"], data["lows"], data["closes"]),
+            "difference": (data["times"], [a - b for a, b in zip(data["values"], data["reference_values"])]),
         }
         for key in self.batch.row_ids:
             if key in chart.time_series_ids:
@@ -579,7 +620,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                 actual = [item.source_dates]
                 if key in ("option", "spot"):
                     actual.extend([item.bids, item.asks])
-                elif key in ("estimate", "reference"):
+                elif key in ("estimate", "reference", "difference"):
                     actual.append(item.values)
                 elif key == "candle":
                     actual.extend([item.opens, item.highs, item.lows, item.closes])
@@ -590,7 +631,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                     self.status.value = "Provenance unresolved: restored chart contents differ."
                     return
                 name = {"option": "quote", "spot": "spot", "estimate": "analytics",
-                        "reference": "reference", "candle": "candle"}.get(key)
+                        "reference": "reference", "candle": "candle", "difference": "difference"}.get(key)
                 if name is not None:
                     self.series[name] = item
         if "difference" in chart.time_series_ids:
@@ -611,9 +652,16 @@ class QuotesWorkspace(dcg.ChildWindow):
         self._reload()
 
     def _play(self, sender=None, target=None, value=None):
+        restart = not self.playback.playing and self.playback.boundary == 6
         self.playback.toggle()
+        if restart:
+            self.playback.boundary = 0
+            self._reload()
         if self.playback.playing and (self.task is None or self.task.done()):
             self.task = asyncio.get_running_loop().create_task(self._run())
+        elif not self.playback.playing and self.task is not None:
+            self.task.cancel()
+            self.task = None
         self._status()
 
     async def _run(self):

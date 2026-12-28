@@ -23,12 +23,14 @@ from dearcygui.utils.asyncio_helpers import AsyncPoolExecutor, run_viewport_loop
 
 from demo_widgets import DateTimePicker
 from data_widgets import DATA_WIDGETS, QuotesWorkspace
+from data_widgets.quote_fixture import METRICS
 from toy_data_browser import ToyDataBrowser
 from synthetic_candle_stream import SyntheticCandleStream
 from datum_inspector import DatumInspector
 
 from dearcyfi import DearCyFi, PlotEconometricSeries
 from dearcyfi.candle_utils.candle_gen import generate_fake_candlestick_data
+from dearcyfi.quote_series import weighted_midpoint
 
 from dearcyfi.DCG_Candle_Utils import PlotCandleStick
 
@@ -197,7 +199,7 @@ class DearCyFiDemo:
                                    callback=self._remove_econometric)
 
                     with dcg.CollapsingHeader(self.C, label="Datum Inspector", value=True):
-                        self.datum_inspector = DatumInspector(self.C, width="fillx", height=310)
+                        self.datum_inspector = DatumInspector(self.C, width="fillx", height=400)
 
                     with dcg.CollapsingHeader(self.C, label="Candle Indicators", value=True):
                         dcg.Text(self.C, value="Indicator type:")
@@ -323,7 +325,9 @@ class DearCyFiDemo:
                     self.quotes_workspace = QuotesWorkspace(
                         self.C, parent=self.quotes_tab, views={
                             "overview": self.quotes_tab, "details": self.quote_details_tab,
-                        }, controls_window=True, width="fillx", height="filly", show=False,
+                        }, controls_window=True, on_datum_click=self._on_quote_datum_click,
+                        on_inspection_stale=self._on_quote_inspection_stale,
+                        width="fillx", height="filly", show=False,
                     )
                     self.demo_tabs.handlers = [*self.demo_tabs.handlers, _DemoTabVisibility(self.C, self)]
 
@@ -588,10 +592,32 @@ class DearCyFiDemo:
         self._datum_records.pop("toy-econometric", None)
         self.datum_inspector.clear("toy-econometric", reason="Weekly series removed")
 
-    def _on_datum_click(self, event):
+    def _on_datum_click(self, event, record=None):
         records = self._datum_records.get(event.series_id, ())
-        record = records[event.index] if 0 <= event.index < len(records) else None
+        if record is None:
+            record = records[event.index] if 0 <= event.index < len(records) else None
         self.datum_inspector.show_event(event, record)
+
+    def _on_quote_datum_click(self, event, record):
+        metadata = None if record is None else {
+            "Record ID": record.id, "Kind": record.kind, "Quality": record.quality,
+            "Event": record.event, "Receipt": record.receipt, "Revision": record.revision,
+            "Exact inputs": ", ".join(record.inputs) or "none",
+            **dict(record.metadata),
+        }
+        if record is not None and record.kind == "quote" and len(record.values) >= 4:
+            bid, ask, bid_size, ask_size = record.values[:4]
+            metadata["Bid size (displayed)"] = bid_size
+            metadata["Ask size (displayed)"] = ask_size
+            metadata["Weighted midpoint"] = weighted_midpoint(bid, ask, bid_size, ask_size)
+        if record is not None and record.kind in ("estimate", "reference", "difference"):
+            workspace = self.quotes_workspace
+            metadata["Metric"] = workspace.metric
+            metadata["Units"] = METRICS[workspace.metric][0]
+        self._on_datum_click(event, metadata)
+
+    def _on_quote_inspection_stale(self, series_id):
+        self.datum_inspector.clear(series_id, reason="Quote fixture replaced")
 
     def _on_chart_restored(self, chart):
         # This runs on the same callback loop as the stream and provider reloads.
