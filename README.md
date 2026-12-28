@@ -38,7 +38,9 @@ Time Chart** and is click-through, so it does not block chart interaction.
   imply uncertainty, an interpolation, or a continuous Greek trajectory. The
   preferred midpoint-based estimate is a square, while the supplied Greek
   candle midpoint is a larger filled diamond (drawn behind a coincident square).
-  A missing midpoint stays absent. The put-delta fixture deliberately makes
+  Candle bodies are hollow with gold outlines and wicks matching the violin and
+  quantiles by default; their colors remain independently editable. A missing
+  midpoint stays absent. The put-delta fixture deliberately makes
   Greek-at-underlying-high numerically lower than Greek-at-underlying-low;
   labels preserve those roles. At close-up, labels include the Greek value and
   units, underlying price when supplied, candle interval and midpoint basis.
