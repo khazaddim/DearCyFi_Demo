@@ -23,9 +23,12 @@ this DearCyFi 0.1.0 checkout, NumPy 2.4.2, JupyterLab 4.7.0, ipywidgets 8.1.9,
 and the custom `dearcygui-0.1.8+multicontroller.1-cp311-cp311-win_amd64.whl`.
 The tested wheel's SHA-256 is
 `e30fc4ecd9b71bc22d3320c750737e2d86d4f8e415acb7be35bad4081bb17f90`.
-The wheel was available locally; a public download or reproducible source
-revision for this exact build has not been established. Obtain the matching
-wheel from its maintainer and verify its hash. The branch
+The wheel was available locally; a permanent public download or reproducible
+source revision for this exact build has not been established. A related
+[Windows wheel artifact](https://github.com/khazaddim/DearCyGui/actions/runs/46067354364/artifacts/15231823486)
+is available from a public CI run, but requires GitHub sign-in, expires on
+2027-02-25, and has not been verified against the tested wheel. Compare its hash
+before using it, or obtain the matching wheel from its maintainer. The branch
 [`integrate/replay-upstream-2026-06-20`](https://github.com/khazaddim/DearCyGui/tree/integrate/replay-upstream-2026-06-20)
 is a possible source lead, not a tested build recipe.
 
