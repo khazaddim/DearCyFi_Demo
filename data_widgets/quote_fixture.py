@@ -4,6 +4,8 @@ from dataclasses import dataclass, replace
 import math
 from types import MappingProxyType
 
+from dearcyfi import GreekCandle
+
 from .base import DataRequest
 
 
@@ -11,8 +13,8 @@ TIMES = (0, 12, 25, 39, 52, 68)
 REFERENCE_TIMES = (-3, 16, 25, 34, 63, 72)
 BIDS = (2.10, 2.16, 2.32, 2.27, 2.18, 2.24)
 ASKS = (2.22, 2.29, 2.49, 2.42, 2.30, 2.38)
-BID_SIZES = (10, 30, 20, 10, 0, 40)
-ASK_SIZES = (10, 10, 40, 30, 30, None)
+BID_SIZES = (10, 30, 20, None, 0, 0)
+ASK_SIZES = (10, 10, 40, 30, 30, 0)
 METRICS = {
     "Delta": ("signed long-put delta / share", (-.180, -.190, -.224, -.216, -.199, -.207),
               (-.183, -.187, -.217, -.223, -.203, -.211), (-.24, -.16)),
@@ -28,7 +30,8 @@ METRICS = {
             (-.021, -.020, -.023, -.024, -.022, -.023), (-.03, -.015)),
 }
 SCENARIOS = ("V2 visual", "Baseline", "Asynchronous receipts/revisions", "Gaps/quote quality",
-             "Dense/equal-time", "Units/scales", "Exact-input provenance", "Lifecycle/replacement")
+             "Dense/equal-time", "Units/scales", "Exact-input provenance", "Lifecycle/replacement",
+             "Greek candle sensitivity")
 PROFILES = {"baseline": (0, 0), "underlying +1": (0, 1), "option +1": (1, 0),
             "joint +1": (1, 1), "empty window": (100, 100)}
 
@@ -44,6 +47,7 @@ class FixtureRecord:
     inputs: tuple = ()
     revision: int = 0
     metadata: tuple = ()
+    greek_candles: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,34 @@ def _distribution(median, scale, skew):
     return tuple(points), tuple(quantiles)
 
 
+def _greek_candles(index, times, scenario):
+    result = []
+    for name, (_, _, values, limits) in METRICS.items():
+        estimate = values[index]
+        scale = (limits[1] - limits[0]) * .12
+        candle = dict(interval_start=times[index], interval_end=times[index] + 10,
+                      open=estimate + scale * .35, high=estimate - scale * .75,
+                      low=estimate + scale, close=estimate - scale * .2,
+                      midpoint=estimate if index != 4 else estimate + scale * .15,
+                      underlying_open=450 + index * .1, underlying_high=450.2 + index * .1,
+                      underlying_low=449.9 + index * .1, underlying_close=450.1 + index * .1,
+                      underlying_midpoint=450.05 + index * .1,
+                      midpoint_basis="synthetic underlying candle midpoint", source="synthetic candle",
+                      calculation="hypothetical Greek sensitivity; not a pricing model")
+        if name != "Delta":
+            candle["high"], candle["low"] = estimate + scale * .75, estimate - scale
+        if scenario == "Greek candle sensitivity":
+            if index == 1:
+                candle["high"] = None
+            if index == 3:
+                candle["midpoint"] = None
+                candle["underlying_midpoint"] = None
+            if index == 5:
+                candle["open"] = candle["close"] = None
+        result.append((name, GreekCandle(**candle)))
+    return tuple(result)
+
+
 def build_fixture(request):
     filters = request.filters
     seed = int(filters.get("seed", 2026))
@@ -91,10 +123,11 @@ def build_fixture(request):
     if scenario == "Dense/equal-time":
         times[1] = times[0]
     if scenario == "Gaps/quote quality":
-        asks[2] = float("nan")
+        asks[2] = None
         bids[3], asks[3] = 2.5, 2.3
         bid_sizes[4], ask_sizes[4] = 0, 0
         bid_sizes[5], ask_sizes[5] = 0, 20
+        bid_sizes[3] = 10
     if scenario == "Asynchronous receipts/revisions":
         refs[3] = 44
     records = []
@@ -112,13 +145,15 @@ def build_fixture(request):
         row_ids["estimate"].append(est_id)
         row_ids["difference"].append(diff_id)
         records.extend((
-            FixtureRecord(option_id, "quote", event, receipt, (bids[i] + offset, asks[i] + offset,
+            FixtureRecord(option_id, "quote", event, receipt, (bids[i] + offset,
+                          asks[i] + offset if asks[i] is not None else None,
                           bid_sizes[i], ask_sizes[i]), metadata=(("source", "synthetic option"),)),
             FixtureRecord(spot_id, "quote", event, receipt, (450 + i * .1, 450.1 + i * .1, 10, 10),
                           metadata=(("source", "synthetic underlying"),)),
             FixtureRecord(candle_id, "candle", times[i], receipt, (450 + i * .1, 450.2 + i * .1,
                           449.9 + i * .1, 450.1 + i * .1), revision=1 if i == 3 else 0,
-                          metadata=(("interval", (times[i], times[i] + 10)),)),
+                          metadata=(("interval", (times[i], times[i] + 10)),),
+                          greek_candles=_greek_candles(i, times, scenario)),
             FixtureRecord(ref_id, "reference", refs[i], refs[i] + 1, (), metadata=(("origin", "reported synthetic"),)),
             FixtureRecord(est_id, "estimate", times[i], times[i] + 3, (),
                           inputs=(option_id, spot_id, candle_id, ref_id), metadata=(
@@ -128,6 +163,18 @@ def build_fixture(request):
             FixtureRecord(diff_id, "difference", times[i], times[i] + 3, (),
                           inputs=(est_id, ref_id), metadata=(("profile", profile), ("basis", "path minus reference"))),
         ))
+        if scenario == "Exact-input provenance" and i == 4:
+            records.append(FixtureRecord(f"option:{suffix}:closer-unused", "quote", times[i] + 2, receipt + 3,
+                                         (bids[i] + .01, asks[i] + .01, 10, 10),
+                                         metadata=(("source", "synthetic option; after cutoff"),)))
+        if scenario == "Asynchronous receipts/revisions" and i == 3:
+            records.append(FixtureRecord(f"{candle_id}:revision:0", "candle", times[i], receipt - 1,
+                                         (449.9, 450.3, 449.8, 450.0), revision=0,
+                                         metadata=(("interval", (times[i], times[i] + 10)),
+                                                   ("selection", "older completed revision"))))
+            records[-5] = replace(records[-5], revision=2, quality="invalid revision; excluded",
+                                  metadata=(("interval", (times[i], times[i] + 10)),
+                                            ("selection", "invalid selected revision; no fallback")))
     option_offset, spot_offset = PROFILES[profile]
     options = [row for row in records if row.id.startswith("option:")]
     spots = [row for row in records if row.id.startswith("spot:")]
@@ -147,6 +194,9 @@ def build_fixture(request):
         records[i] = replace(record, inputs=tuple(key for key in (
             option.id if option else None, spot.id if spot else None, record.inputs[2], record.inputs[3])
             if key is not None))
+        if scenario == "Asynchronous receipts/revisions" and index == 3:
+            records[i] = replace(records[i], quality="invalid selected candle revision; excluded",
+                                 metadata=(*records[i].metadata, ("selection", "no older fallback")))
     records.sort(key=lambda row: (row.receipt, row.id))
     return FixtureBatch(f"{contract}:{seed}:{scenario}", generation, tuple(records),
                         MappingProxyType({key: tuple(ids) for key, ids in row_ids.items()}),
@@ -163,11 +213,18 @@ def columns(batch, metric="Delta"):
     _, reference, values, limits = METRICS[metric]
     profiles, quantiles = [], []
     for i, estimate in enumerate(values[:len(estimates)]):
+        if (batch.profile == "empty window" or
+                any("excluded" in row.quality for row in estimates[i:i + 1])):
+            profiles.append(None)
+            quantiles.append(None)
+            continue
         median = estimate + (-.2, .15, 0, .2, -.1, .1)[i] * (limits[1] - limits[0]) * .03
         scale = (limits[1] - limits[0]) * .03 * (.75 + .05 * i)
         profile, qs = _distribution(median, scale, (0, .12, -.12, .18, -.08, .1)[i])
         profiles.append(profile)
         quantiles.append(qs)
+    rendered_values = [None if batch.profile == "empty window" or "excluded" in row.quality else value
+                       for row, value in zip(estimates, values)]
     return {
         "times": [row.event if row.event is not None else float("nan") for row in quote],
         "bids": [row.values[0] for row in quote], "asks": [row.values[1] for row in quote],
@@ -177,7 +234,8 @@ def columns(batch, metric="Delta"):
         "opens": [row.values[0] for row in candles], "highs": [row.values[1] for row in candles],
         "lows": [row.values[2] for row in candles], "closes": [row.values[3] for row in candles],
         "reference_dates": [row.event for row in refs], "reference_values": list(reference[:len(estimates)]),
-        "values": list(values[:len(estimates)]), "profiles": profiles, "quantiles": quantiles,
+        "values": rendered_values, "profiles": profiles, "quantiles": quantiles,
+        "greek_candles": [dict(row.greek_candles)[metric] for row in candles],
     }
 
 

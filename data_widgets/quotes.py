@@ -80,6 +80,7 @@ class QuotesWorkspace(dcg.ChildWindow):
         self.series = {}
         self.colors = {}
         self.color_controls = {}
+        self.component_controls = {}
         self._building = False
         self._last_x = None
         self._initial_view = True
@@ -125,14 +126,25 @@ class QuotesWorkspace(dcg.ChildWindow):
             with dcg.HorizontalLayout(context):
                 for name, default, callback in (
                     ("markers", True, self._component), ("weighted", True, self._component),
-                    ("pair links", True, self._component), ("violins", False, self._component),
-                    ("quantiles", True, self._component), ("guides", False, self._component),
+                    ("pair links", True, self._component), ("guides", False, self._component),
                     ("details", True, self._component), ("tooltips", True, self._component),
                     ("step quotes", False, self._component), ("reference source", True, self._source),
                     ("option source", True, self._source), ("underlying source", True, self._source),
                     ("candle source", True, self._source),
                 ):
                     dcg.Checkbox(context, label=name, value=default, user_data=name, callback=self._control(callback))
+            with dcg.HorizontalLayout(context):
+                for title, name, default in (("Violin", "violins", False), ("Quantiles", "quantiles", True),
+                                              ("Greek candle", "greek candles", False)):
+                    with dcg.ChildWindow(context, width=220, height=125 if name == "greek candles" else 75):
+                        dcg.Text(context, value=title)
+                        self.component_controls[name] = dcg.Checkbox(
+                            context, label=name, value=default, user_data=name, callback=self._control(self._component))
+                        if name == "greek candles":
+                            dcg.Slider(context, label="Midpoint radius px", value=6, min_value=3, max_value=12,
+                                       width=180, print_format="%.0f",
+                                       callback=self._control(lambda s, a, u: self._style(
+                                           "analytics", greek_candle_midpoint_radius=s.value)))
             with dcg.HorizontalLayout(context):
                 self.quote_weight = dcg.Slider(context, label="Quote glyph weight", width=140, value=.25,
                                                min_value=.1, max_value=.45, print_format="%.2f",
@@ -147,8 +159,17 @@ class QuotesWorkspace(dcg.ChildWindow):
                                        max_value=60, print_format="%.0f", callback=self._control(self._reload))
             with dcg.CollapsingHeader(context, label="Role RGB / alpha (presentation only)", value=False):
                 with dcg.HorizontalLayout(context):
-                    for title, colors, owner in (("Quote", QUOTE_COLORS, "quote"),
-                                                 ("Analytics", ANALYTICS_COLORS, "analytics")):
+                    groups = [("Quote", QUOTE_COLORS, "quote"),
+                              ("Analytics shared", {key: value for key, value in ANALYTICS_COLORS.items()
+                                                    if not key.startswith(("violin_", "outer_", "inner_", "median",
+                                                                           "greek_candle_"))}, "analytics"),
+                              ("Violin", {key: value for key, value in ANALYTICS_COLORS.items()
+                                          if key.startswith("violin_")}, "analytics"),
+                              ("Quantiles", {key: value for key, value in ANALYTICS_COLORS.items()
+                                             if key.startswith(("outer_", "inner_", "median"))}, "analytics"),
+                              ("Greek candle", {key: value for key, value in ANALYTICS_COLORS.items()
+                                                if key.startswith("greek_candle_")}, "analytics")]
+                    for title, colors, owner in groups:
                         with dcg.ChildWindow(context, width=340, height=250):
                             dcg.Text(context, value=title)
                             for name, default in colors.items():
@@ -323,13 +344,14 @@ class QuotesWorkspace(dcg.ChildWindow):
                         reference_values=data["reference_values"], reference_convention=convention,
                         reference_trace=AnalyticsTrace("reported", "synthetic"), profiles=data["profiles"],
                         quantiles=data["quantiles"], label="Estimate", show_quantiles=True, show_details=True,
-                        show_reference_markers=False,
+                        show_reference_markers=False, greek_candles=data["greek_candles"],
+                        show_greek_candles=self.component_controls["greek candles"].value,
                         glyph_weight=self.analytics_weight.value, tooltip_formatter=self._tooltip("estimate"))
                     chart.register_time_series("estimate", self.series["analytics"])
                     self.series["reference"] = PlotAnalyticsSeries(
                         context, parent=chart, dates=data["reference_dates"], values=data["reference_values"],
                         convention=convention, trace=AnalyticsTrace("reported", "synthetic"), label="Reference",
-                        estimate_color=(111, 168, 255, 255), show_pair_links=False, show_details=True,
+                        estimate_color=(111, 168, 255, 255), marker_shape="circle", show_pair_links=False, show_details=True,
                         tooltip_formatter=self._tooltip("reference"))
                     chart.register_time_series("reference", self.series["reference"])
                     self.series["analytics"].set_reference_source(self.series["reference"])
@@ -340,7 +362,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                         dates=display_times, source_dates=data["times"], values=data["values"], reference_dates=data["reference_dates"],
                         reference_values=data["reference_values"], reference_convention=convention,
                         reference_trace=AnalyticsTrace("reported", "synthetic"), profiles=data["profiles"],
-                        quantiles=data["quantiles"])
+                        quantiles=data["quantiles"], greek_candles=data["greek_candles"])
                     self.series["reference"]._convention = convention
                     self.series["reference"].update_all(dates=data["reference_dates"], values=data["reference_values"])
             elif name == "difference":
@@ -395,6 +417,8 @@ class QuotesWorkspace(dcg.ChildWindow):
             self._style("analytics", show_violins=value)
         elif name == "quantiles":
             self._style("analytics", show_quantiles=value)
+        elif name == "greek candles":
+            self._style("analytics", show_greek_candles=value)
         elif name == "guides":
             self._style("analytics", show_guides=value)
         elif name == "details":
@@ -436,6 +460,8 @@ class QuotesWorkspace(dcg.ChildWindow):
     def _style(self, owner, **options):
         for key, item in self.series.items():
             if (owner == "quote" and key in ("quote", "spot")) or (owner == "analytics" and key in ("analytics", "difference")):
+                if key == "difference" and "show_greek_candles" in options:
+                    continue
                 item.configure_display(**options)
 
     def _reset_view(self, sender=None, target=None, value=None):
@@ -509,7 +535,15 @@ class QuotesWorkspace(dcg.ChildWindow):
         def formatter(index, timestamp, datum):
             if self.batch is None or index >= len(self.batch.row_ids[source]):
                 return "Stale record"
-            return f"{self.batch.row_ids[source][index]} | {timestamp:.3f}s | {datum}"
+            text = f"{self.batch.row_ids[source][index]} | {timestamp:.3f}s | {datum}"
+            if source == "estimate" and self.component_controls["greek candles"].value:
+                candle_id = self.batch.row_ids["candle"][index]
+                record = next(row for row in self.batch.records if row.id == candle_id)
+                candle = dict(record.greek_candles)[self.metric]
+                if candle is not None:
+                    text += (f"\nGreek at underlying midpoint: {candle.midpoint} | {candle.midpoint_basis}"
+                             f"\nCandle input: {candle_id} | {candle.calculation}")
+            return text
         return formatter
 
     def _show_pin(self, point=None):
@@ -545,7 +579,7 @@ class QuotesWorkspace(dcg.ChildWindow):
             if row.kind == "candle" and not self.plots["underlying"].get_time_series("candle").show:
                 continue
             if row.kind == "quote":
-                values = [value for value in row.values[:2] if math.isfinite(value)]
+                values = [value for value in row.values[:2] if value is not None and math.isfinite(value)]
                 value = sum(values) / len(values) if values else None
             elif row.kind == "candle":
                 value = row.values[3]

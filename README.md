@@ -19,7 +19,9 @@ Time Chart** and is click-through, so it does not block chart interaction.
 - Choose a scenario, contract, seed, metric (Delta, IV, Vega, Gamma, Theta or
   Rho), native/matched time basis and a frozen comparison profile. The V2
   visual fixture starts with markers, weighted midpoint, pair links, quantiles
-  and numerical detail on; violins and dotted guides start off.
+  and numerical detail on; violins, Greek candles and dotted guides start off.
+  Choose **Greek candle sensitivity** for explicit missing endpoint/midpoint
+  examples. Its candle inputs are labeled hypothetical, not a pricing model.
 - Bid legs face up, ask legs face down; the smaller filled diamond is the
   arithmetic midpoint. The larger hollow diamond is opposite-side displayed
   size weighting, not traded volume. A quote's spread is instantaneous; short
@@ -30,6 +32,16 @@ Time Chart** and is click-through, so it does not block chart interaction.
   supplied skewed violin shows Q01–Q99 plotted probability support, not hard
   bounds; thin/thick spines identify 90%/50%, and the contrasting widest tick
   is Q50. The preferred estimate need not equal Q50.
+- The **Violin**, **Quantiles** and **Greek candle** controls are independently
+  selectable and grouped with their own role colors. Greek candles show
+  host-supplied Greek values at underlying open/high/low/close; they do not
+  imply uncertainty, an interpolation, or a continuous Greek trajectory. The
+  preferred midpoint-based estimate is a square, while the supplied Greek
+  candle midpoint is a larger filled diamond (drawn behind a coincident square).
+  A missing midpoint stays absent. The put-delta fixture deliberately makes
+  Greek-at-underlying-high numerically lower than Greek-at-underlying-low;
+  labels preserve those roles. At close-up, labels include the Greek value and
+  units, underlying price when supplied, candle interval and midpoint basis.
 - Use **Play/Pause**, **Step**, and **Reset fixture** for deterministic receipt
   playback. Leaving the quotes group pauses it; switching between the two
   quotes chart tabs does not. The initial view shows all six batches; **Play**
