@@ -147,7 +147,7 @@ demo. Headless checks and helper children alone do not satisfy this acceptance.
 ## Quotes & Greeks (Synthetic)
 
 Open **Quotes & Greeks (Synthetic)** for option quotes and the selected metric.
-**Quotes: Details** contains the underlying/candle pane, matched difference,
+**Quotes: Details** contains the underlying/candle pane, selected-pair difference,
 and exact-record inspector. Select **Quote controls...** on either tab to open
 the separate controls window; it stays open beside the charts and contains
 fixture, playback, presentation and color controls. Close its title-bar X to
@@ -161,7 +161,11 @@ The floating collapsed-time diagnostic overlay is visible only on **Collapsed
 Time Chart** and is click-through, so it does not block chart interaction.
 
 - Choose a scenario, contract, seed, metric (Delta, IV, Vega, Gamma, Theta or
-  Rho), native/matched time basis and a frozen comparison profile. The V2
+  Rho), and a frozen comparison profile. Every series retains its own original
+  event coordinates in synthetic elapsed seconds; missing events stay absent
+  and receipts are shown separately. No Native/Matched mode or uniform timestamp
+  remapping is available. Host comparison boundaries do not move observations,
+  and broker valuation times remain unknown. The V2
   visual fixture starts with markers, weighted midpoint, pair links, quantiles
   and numerical detail on; violins, Greek candles and dotted guides start off.
   Choose **Greek candle sensitivity** for explicit missing endpoint/midpoint
@@ -173,6 +177,8 @@ Time Chart** and is click-through, so it does not block chart interaction.
 - Estimate squares and reference circles remain at their own timestamps.
   Solid links show only supplied selected pairs (including deliberately
   non-nearest pairs); dotted guides are chronological and distinct. The
+  linked difference pane shows supplied comparison results without moving
+  either endpoint. The
   supplied skewed violin shows Q01–Q99 plotted probability support, not hard
   bounds; thin/thick spines identify 90%/50%, and the contrasting widest tick
   is Q50. The preferred estimate need not equal Q50.

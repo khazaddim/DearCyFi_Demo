@@ -210,6 +210,7 @@ def columns(batch, metric="Delta"):
     candles = [by_id[key] for key in batch.row_ids["candle"]]
     refs = [by_id[key] for key in batch.row_ids["reference"]]
     estimates = [by_id[key] for key in batch.row_ids["estimate"]]
+    differences = [by_id[key] for key in batch.row_ids["difference"]]
     _, reference, values, limits = METRICS[metric]
     profiles, quantiles = [], []
     for i, estimate in enumerate(values[:len(estimates)]):
@@ -225,16 +226,24 @@ def columns(batch, metric="Delta"):
         quantiles.append(qs)
     rendered_values = [None if batch.profile == "empty window" or "excluded" in row.quality else value
                        for row, value in zip(estimates, values)]
+    def event_time(row):
+        return row.event if row.event is not None else float("nan")
+
     return {
-        "times": [row.event if row.event is not None else float("nan") for row in quote],
+        "times": [event_time(row) for row in quote],
+        "spot_times": [event_time(row) for row in spot],
+        "estimate_times": [event_time(row) for row in estimates],
+        "difference_times": [event_time(row) for row in differences],
         "bids": [row.values[0] for row in quote], "asks": [row.values[1] for row in quote],
         "bid_sizes": [row.values[2] for row in quote], "ask_sizes": [row.values[3] for row in quote],
         "spot_bids": [row.values[0] for row in spot], "spot_asks": [row.values[1] for row in spot],
-        "candle_times": [row.event for row in candles],
+        "candle_times": [event_time(row) for row in candles],
         "opens": [row.values[0] for row in candles], "highs": [row.values[1] for row in candles],
         "lows": [row.values[2] for row in candles], "closes": [row.values[3] for row in candles],
-        "reference_dates": [row.event for row in refs], "reference_values": list(reference[:len(estimates)]),
+        "reference_dates": [event_time(row) for row in refs], "reference_values": list(reference[:len(estimates)]),
         "values": rendered_values, "profiles": profiles, "quantiles": quantiles,
+        "differences": [None if a is None or b is None else a - b
+                        for a, b in zip(rendered_values, reference)],
         "greek_candles": [dict(row.greek_candles)[metric] for row in candles],
     }
 

@@ -112,8 +112,6 @@ class QuotesWorkspace(dcg.ChildWindow):
                                                 width=115, callback=self._control(self._change_metric))
                 self.profile = dcg.Combo(context, label="Profile", items=list(PROFILES), value="baseline",
                                          width=150, callback=self._control(self._reload))
-                self.basis = dcg.Combo(context, label="Time basis", items=["Native", "Matched"],
-                                       value="Native", width=115, callback=self._control(self._change_basis))
                 self.seed = dcg.InputValue(context, label="Seed", value=2026, width=90, callback=self._control(self._reload))
             with dcg.HorizontalLayout(context):
                 dcg.Button(context, label="Play/Pause", callback=self._control(self._play))
@@ -123,6 +121,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                 dcg.Button(context, label="Clear pin", callback=self._control(self._clear))
                 dcg.Button(context, label="Reveal inputs", callback=self._control(self._reveal))
             dcg.Text(context, value="Playback reveals fixture batches; Play restarts at the end. Reset fixture clears to boundary 0.", wrap=700)
+            dcg.Text(context, value="Original event coordinates; missing events stay absent and receipts remain separate. Broker valuation time: unknown.", wrap=700)
             with dcg.HorizontalLayout(context):
                 for name, default, callback in (
                     ("markers", True, self._component), ("weighted", True, self._component),
@@ -177,12 +176,12 @@ class QuotesWorkspace(dcg.ChildWindow):
                                     context, label=name, value=default, width=260, user_data=(owner, name),
                                     callback=self._control(self._color),
                                 )
-            self.status = dcg.Text(context, value="Paused | native elapsed seconds | baseline | generation 0")
+            self.status = dcg.Text(context, value="Paused | elapsed seconds (original events) | baseline | generation 0")
         context = self.context
         for view, charts in (("overview", (("price", "Option premium ($ / share)"),
                                            ("metric", "Delta / signed long-put delta / share"))),
                              ("details", (("underlying", "Underlying / synthetic candles"),
-                                          ("difference", "Matched difference (synthetic)")))):
+                                          ("difference", "Selected-pair difference (synthetic)")))):
             if self.controls_window is not None:
                 dcg.Button(context, parent=views[view], label="Quote controls...", callback=self._open_controls)
             with dcg.HorizontalLayout(context, parent=views[view], no_wrap=True):
@@ -303,13 +302,10 @@ class QuotesWorkspace(dcg.ChildWindow):
 
     def _publish_series(self, data):
         context = self.context
-        display_times = data["times"]
-        if self.basis.value == "Matched":
-            display_times = [i * 12 if math.isfinite(t) else float("nan") for i, t in enumerate(data["times"])]
         for name, chart in self.plots.items():
             if name == "price":
                 if "quote" not in self.series:
-                    item = PlotQuoteSeries(context, parent=chart, dates=display_times, source_dates=data["times"], bids=data["bids"],
+                    item = PlotQuoteSeries(context, parent=chart, dates=data["times"], source_dates=data["times"], bids=data["bids"],
                                            asks=data["asks"], bid_sizes=data["bid_sizes"], ask_sizes=data["ask_sizes"],
                                            label="Option quote", show_details=True, glyph_weight=self.quote_weight.value,
                                            quote_label_gap=self.gap.value, units="$ / share",
@@ -318,11 +314,11 @@ class QuotesWorkspace(dcg.ChildWindow):
                     chart.register_time_series("option", item)
                     self.series["quote"] = item
                 else:
-                    self.series["quote"].update_all(dates=display_times, source_dates=data["times"], bids=data["bids"], asks=data["asks"],
+                    self.series["quote"].update_all(dates=data["times"], source_dates=data["times"], bids=data["bids"], asks=data["asks"],
                                                     bid_sizes=data["bid_sizes"], ask_sizes=data["ask_sizes"])
             elif name == "underlying":
                 if "spot" not in self.series:
-                    item = PlotQuoteSeries(context, parent=chart, dates=display_times, source_dates=data["times"], bids=data["spot_bids"],
+                    item = PlotQuoteSeries(context, parent=chart, dates=data["spot_times"], source_dates=data["spot_times"], bids=data["spot_bids"],
                                            asks=data["spot_asks"], label="Underlying quote",
                                            tooltip_formatter=self._tooltip("spot"))
                     chart.register_time_series("spot", item)
@@ -331,7 +327,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                                            highs=data["highs"], lows=data["lows"], closes=data["closes"],
                                            label="Synthetic candle")
                 else:
-                    self.series["spot"].update_all(dates=display_times, source_dates=data["times"], bids=data["spot_bids"], asks=data["spot_asks"])
+                    self.series["spot"].update_all(dates=data["spot_times"], source_dates=data["spot_times"], bids=data["spot_bids"], asks=data["spot_asks"])
                     chart.set_candle_layer("candle", dates=data["candle_times"], opens=data["opens"],
                                            highs=data["highs"], lows=data["lows"], closes=data["closes"],
                                            label="Synthetic candle")
@@ -339,7 +335,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                 convention = AnalyticsConvention(self.metric, METRICS[self.metric][0], "per share")
                 if "analytics" not in self.series:
                     self.series["analytics"] = PlotAnalyticsSeries(
-                        context, parent=chart, dates=display_times, source_dates=data["times"], values=data["values"], convention=convention,
+                        context, parent=chart, dates=data["estimate_times"], source_dates=data["estimate_times"], values=data["values"], convention=convention,
                         trace=AnalyticsTrace("calculated", "synthetic"), reference_dates=data["reference_dates"],
                         reference_values=data["reference_values"], reference_convention=convention,
                         reference_trace=AnalyticsTrace("reported", "synthetic"), profiles=data["profiles"],
@@ -359,7 +355,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                     self.series["analytics"]._convention = convention
                     self.series["analytics"]._reference_convention = convention
                     self.series["analytics"].update_all(
-                        dates=display_times, source_dates=data["times"], values=data["values"], reference_dates=data["reference_dates"],
+                        dates=data["estimate_times"], source_dates=data["estimate_times"], values=data["values"], reference_dates=data["reference_dates"],
                         reference_values=data["reference_values"], reference_convention=convention,
                         reference_trace=AnalyticsTrace("reported", "synthetic"), profiles=data["profiles"],
                         quantiles=data["quantiles"], greek_candles=data["greek_candles"])
@@ -367,17 +363,15 @@ class QuotesWorkspace(dcg.ChildWindow):
                     self.series["reference"].update_all(dates=data["reference_dates"], values=data["reference_values"])
             elif name == "difference":
                 convention = AnalyticsConvention(self.metric, METRICS[self.metric][0] + " difference", "per share")
-                differences = [None if a is None or b is None else a - b
-                               for a, b in zip(data["values"], data["reference_values"])]
                 if "difference" not in self.series:
                     self.series["difference"] = PlotAnalyticsSeries(
-                        context, parent=chart, dates=display_times, source_dates=data["times"], values=differences, convention=convention,
+                        context, parent=chart, dates=data["difference_times"], source_dates=data["difference_times"], values=data["differences"], convention=convention,
                         trace=AnalyticsTrace("difference", "synthetic", minuend="estimate", reference="reference"),
                         label="Estimate - reference", show_pair_links=False, connect=True)
                     chart.register_time_series("difference", self.series["difference"])
                 else:
                     self.series["difference"]._convention = convention
-                    self.series["difference"].update_all(dates=display_times, source_dates=data["times"], values=differences)
+                    self.series["difference"].update_all(dates=data["difference_times"], source_dates=data["difference_times"], values=data["differences"])
         if self._initial_view:
             self._reset_view()
             self._initial_view = False
@@ -397,12 +391,6 @@ class QuotesWorkspace(dcg.ChildWindow):
         self.plots["metric"].Y1.configure(min=limits[0], max=limits[1], no_initial_fit=True)
         delta = (limits[1] - limits[0]) / 4
         self.plots["difference"].Y1.configure(min=-delta, max=delta, no_initial_fit=True)
-
-    def _change_basis(self, sender=None, target=None, value=None):
-        if self.batch is not None:
-            self._publish_series(columns(self.batch, self.metric))
-        self._status()
-        self._show_pin()
 
     def _component(self, sender, target, value):
         name = sender.user_data
@@ -556,7 +544,9 @@ class QuotesWorkspace(dcg.ChildWindow):
         self.record_text.value = "No exact inputs." if record is None else (
             f"Event: {record.event} | Receipt: {record.receipt}\n"
             f"Values: {record.values}\nInputs: {', '.join(record.inputs) or 'none'}\n"
-            f"Metadata: {record.metadata}\nBasis: {self.basis.value}")
+            f"Metadata: {record.metadata}\n"
+            f"Coordinate: {'event (synthetic elapsed seconds)' if record.event is not None else 'event absent; receipt is separate'}\n"
+            "Broker valuation time: unknown")
         self._highlight(record, point if point is not None else self._pin_point)
 
     def _highlight(self, record, point=None):
@@ -627,7 +617,7 @@ class QuotesWorkspace(dcg.ChildWindow):
             self.record_text.value = "Unavailable or hidden exact inputs; no nearest substitution."
             return
         if len(inputs) != len(selected.inputs):
-            self.record_text.value = "Some exact inputs are hidden, unavailable, or out of the selected time basis."
+            self.record_text.value = "Some exact inputs are hidden, unavailable, or lack a plottable event coordinate."
         low, high = min(row.event for row in inputs), max(row.event for row in inputs)
         for chart in self.plots.values():
             chart.X1.configure(min=low - 2, max=high + 2, no_initial_fit=True)
@@ -642,11 +632,11 @@ class QuotesWorkspace(dcg.ChildWindow):
         data = columns(self.batch, self.metric)
         expected = {
             "option": (data["times"], data["bids"], data["asks"]),
-            "spot": (data["times"], data["spot_bids"], data["spot_asks"]),
-            "estimate": (data["times"], data["values"]),
+            "spot": (data["spot_times"], data["spot_bids"], data["spot_asks"]),
+            "estimate": (data["estimate_times"], data["values"]),
             "reference": (data["reference_dates"], data["reference_values"]),
             "candle": (data["candle_times"], data["opens"], data["highs"], data["lows"], data["closes"]),
-            "difference": (data["times"], [a - b for a, b in zip(data["values"], data["reference_values"])]),
+            "difference": (data["difference_times"], data["differences"]),
         }
         for key in self.batch.row_ids:
             if key in chart.time_series_ids:
@@ -659,7 +649,7 @@ class QuotesWorkspace(dcg.ChildWindow):
                 elif key == "candle":
                     actual.extend([item.opens, item.highs, item.lows, item.closes])
                 if len(item.source_dates) != len(self.batch.row_ids[key]) or any(
-                        not np.array_equal(left, right, equal_nan=True)
+                        not np.array_equal(np.asarray(left, dtype=float), np.asarray(right, dtype=float), equal_nan=True)
                         for left, right in zip(actual, expected[key])):
                     self.pin = None
                     self.status.value = "Provenance unresolved: restored chart contents differ."
@@ -675,7 +665,7 @@ class QuotesWorkspace(dcg.ChildWindow):
         self.status.value = "Provenance rebound only for matching fixture order/identity."
 
     def _status(self):
-        self.status.value = (f"{'Playing' if self.playback.playing else 'Paused'} | {self.basis.value} elapsed | "
+        self.status.value = (f"{'Playing' if self.playback.playing else 'Paused'} | elapsed seconds (original events) | "
                              f"{self.profile.value} | generation {self.generation} | boundary {self.playback.boundary} | "
                              f"records {len(self.batch.records) if self.batch else 0}")
         if callable(self.on_status):
