@@ -18,6 +18,28 @@ Jupyter kernel. The notebook requires the current DearCyFi checkout and a
 `requirements.txt` pins stock `dearcygui==0.1.7`, which does not supply the
 required APIs. Do not install that requirements file for this notebook.
 
+#### Existing `.venv-dcg` environment
+
+If the checkout's `.venv-dcg` already contains the custom DearCyGui build and
+editable DearCyFi checkout, register it for the notebook from the checkout root:
+
+```powershell
+$Py = (Resolve-Path .\.venv-dcg\Scripts\python.exe).Path
+& $Py -m pip install -r .\examples\DearCyFi_Demo\requirements-notebook.txt
+$env:DEAR_CYFI_DEMO = (Resolve-Path .\examples\DearCyFi_Demo).Path
+& $Py -c "import os, pathlib, site; pathlib.Path(site.getsitepackages()[0], 'dearcyfi_demo.pth').write_text(os.environ['DEAR_CYFI_DEMO'] + '\n', encoding='utf-8')"
+& $Py -m ipykernel install --user --name dearcyfi-venv-dcg --display-name "DearCyFi (.venv-dcg)"
+& $Py -m jupyter lab
+```
+
+Open `examples/DearCyFi_Demo/notebooks/linked_quote_candle_smoke.ipynb`,
+select **DearCyFi (.venv-dcg)**, and run the cells in order. An already-running
+notebook must switch or restart its kernel; changing notebook metadata does not
+switch an active kernel. The first cell prints the executable and checks for
+`PlotColorBars`. The native child uses that same interpreter.
+
+#### Alternative isolated environment
+
 The notebook and rendered viewer were tested on Windows x64 with CPython 3.11.9,
 this DearCyFi 0.1.0 checkout, NumPy 2.4.2, JupyterLab 4.7.0, ipywidgets 8.1.9,
 and the custom `dearcygui-0.1.8+multicontroller.1-cp311-cp311-win_amd64.whl`.
@@ -52,8 +74,9 @@ $env:DEAR_CYFI_DEMO = (Resolve-Path .\examples\DearCyFi_Demo).Path
 ```
 
 Open `examples/DearCyFi_Demo/notebooks/linked_quote_candle_smoke.ipynb`,
-select **DearCyFi notebook demo**, and run the cells in order. The `.pth`
-registration lets the selected kernel import this demo checkout even when
+select **DearCyFi notebook demo** instead of the notebook's default kernel, and
+run the cells in order. The `.pth` registration lets the selected kernel import
+this demo checkout even when
 Jupyter starts in a different working directory; move the checkout only after
 updating the registration. The notebook prints the executable, installed
 versions and public API checks. Missing or incompatible components need to be
